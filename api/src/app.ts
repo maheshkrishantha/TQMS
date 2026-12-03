@@ -1074,12 +1074,9 @@ app.delete(
   route(async (request, response) => {
     try {
       const result = await prisma.$transaction(async (transaction) => {
-        const [tenderReferences, registrationReferences] = await Promise.all([
-          transaction.tenderItem.count({ where: { itemId: { not: null } } }),
-          transaction.registrationItem.count(),
-        ]);
-        if (tenderReferences || registrationReferences) {
-          return { blocked: true, tenderReferences, registrationReferences };
+        const tenderReferences = await transaction.tenderItem.count({ where: { itemId: { not: null } } });
+        if (tenderReferences) {
+          return { blocked: true, tenderReferences };
         }
 
         const items = await transaction.item.deleteMany();
@@ -1098,7 +1095,7 @@ app.delete(
 
       if (result.blocked) {
         response.status(409).json({
-          error: `Cannot delete item master data while ${result.tenderReferences} tender item record(s) and ${result.registrationReferences} supplier registration item record(s) reference catalogue items.`,
+          error: `Cannot delete item master data while ${result.tenderReferences} tender item record(s) reference catalogue items.`,
         });
         return;
       }
@@ -1645,6 +1642,7 @@ const tenderInputSchema = z.object({
   district: z.string().trim().max(100).optional().nullable(),
   responsibleRepId: z.string().uuid(),
   bidBondRequired: z.boolean().default(false),
+  bidBondType: z.enum(["BANK", "CASH"]).optional().nullable(),
   bidBondAmount: z.number().nonnegative().optional().nullable(),
   bidBondBank: z.string().refine(isSriLankaBankCode, "Select a valid Sri Lankan bank.").optional().nullable(),
   bidBondNumber: z.string().trim().max(100).optional().nullable(),
@@ -1760,7 +1758,7 @@ app.get(
     const records = await prisma.tender.findMany({
       where: await tenderAccessWhere(request.user!),
       include: tenderInclude,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { tenderNumber: "desc" }],
     });
     response.json(await Promise.all(records.map(async (record) => ({
       ...(canViewPricingCosts(request.user!) ? record : redactTenderCosts(record)),
@@ -1825,8 +1823,9 @@ app.post(
           district: input.district,
           responsibleRepId: input.responsibleRepId,
           bidBondRequired: input.bidBondRequired,
+          bidBondType: input.bidBondRequired ? input.bidBondType ?? "BANK" : null,
           bidBondAmount: input.bidBondAmount,
-          bidBondBank: input.bidBondBank,
+          bidBondBank: input.bidBondType === "CASH" ? null : input.bidBondBank,
           bidBondNumber: input.bidBondNumber,
           bidBondIssueDate: input.bidBondIssueDate,
           bidBondExpiryDate: input.bidBondExpiryDate,
@@ -2009,6 +2008,7 @@ app.patch(
     }
     const input = z.object({
       bidBondStatus: z.enum(["REQUESTED", "ISSUED", "SUBMITTED", "RETURNED", "EXPIRED"]).optional(),
+      bidBondType: z.enum(["BANK", "CASH"]).optional(),
       bidBondAmount: z.number().nonnegative().max(1_000_000_000).nullable().optional(),
       bidBondBank: z.string().refine(isSriLankaBankCode, "Select a valid Sri Lankan bank.").nullable().optional(),
       bidBondNumber: z.string().trim().max(100).nullable().optional(),
@@ -2023,9 +2023,13 @@ app.patch(
     const updated = await prisma.$transaction(async (transaction) => {
       const saved = await transaction.tender.update({
         where: { id: tender.id },
-        data: input,
+        data: {
+          ...input,
+          ...(input.bidBondType === "CASH" ? { bidBondBank: null } : {}),
+        },
         select: {
           id: true,
+          bidBondType: true,
           bidBondAmount: true,
           bidBondBank: true,
           bidBondNumber: true,
@@ -3309,8 +3313,9 @@ const registrationSchema = z.object({
   registrationDate: z.coerce.date(),
   expiryDate: z.coerce.date(),
   notes: z.string().trim().max(2000).optional().nullable(),
-  itemIds: z.array(z.string().uuid()).default([]),
+  registeredItems: z.array(z.string().trim().min(1).max(255)).max(500).default([]),
 });
+const registrationUpdateSchema = registrationSchema.omit({ year: true });
 
 function withRegistrationStatus<T extends { expiryDate: Date; renewals?: unknown[] }>(record: T) {
   const daysUntilExpiry = Math.ceil((record.expiryDate.getTime() - Date.now()) / 86_400_000);
@@ -3326,14 +3331,13 @@ app.get(
     const records = await prisma.registration.findMany({
       include: {
         institution: true,
-        items: { include: { item: true } },
         payments: {
           orderBy: { paymentDate: "desc" },
           include: { documents: { select: { id: true, type: true, fileName: true, contentType: true, updatedAt: true } } },
         },
         renewals: { select: { id: true } },
       },
-      orderBy: [{ expiryDate: "asc" }, { institution: { name: "asc" } }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     });
     response.json(records.map(withRegistrationStatus));
   }),
@@ -3468,14 +3472,60 @@ app.post(
           registrationDate: input.registrationDate,
           expiryDate: input.expiryDate,
           notes: input.notes,
-          items: { create: input.itemIds.map((itemId) => ({ itemId })) },
+          registeredItems: input.registeredItems,
         },
-        include: { institution: true, items: { include: { item: true } }, payments: true, renewals: true },
+        include: { institution: true, payments: true, renewals: true },
       });
       await writeAudit(transaction, request.user?.id, "CREATE", "Registration", created.id);
       return created;
     });
     response.status(201).json(withRegistrationStatus(record));
+  }),
+);
+
+app.put(
+  "/api/registrations/:id",
+  requireAuth,
+  requireCsrf,
+  registrationRoles,
+  route(async (request, response) => {
+    const input = registrationUpdateSchema.parse(request.body);
+    if (input.expiryDate <= input.registrationDate) {
+      response.status(400).json({ error: "Expiry date must be after registration date" });
+      return;
+    }
+
+    const registrationId = paramId(request);
+    const updated = await prisma.$transaction(async (transaction) => {
+      const existing = await transaction.registration.findUnique({
+        where: { id: registrationId },
+        select: { id: true },
+      });
+      if (!existing) return null;
+
+      const record = await transaction.registration.update({
+        where: { id: registrationId },
+        data: {
+          registrationFee: input.registrationFee,
+          bondAmount: input.bondAmount,
+          registrationDate: input.registrationDate,
+          expiryDate: input.expiryDate,
+          notes: input.notes,
+          registeredItems: input.registeredItems,
+        },
+        include: { institution: true, renewals: { select: { id: true } } },
+      });
+      await writeAudit(transaction, request.user?.id, "UPDATE", "Registration", registrationId, {
+        updatedFields: Object.keys(input),
+      });
+      return record;
+    });
+
+    if (!updated) {
+      response.status(404).json({ error: "Registration not found" });
+      return;
+    }
+    response.json(withRegistrationStatus(updated));
   }),
 );
 
@@ -3488,7 +3538,7 @@ app.post(
     const input = registrationSchema.parse(request.body);
     const previous = await prisma.registration.findUnique({
       where: { id: paramId(request) },
-      include: { items: true },
+      select: { id: true, institutionId: true, year: true, registeredItems: true },
     });
     if (!previous) {
       response.status(404).json({ error: "Registration not found" });
@@ -3502,9 +3552,9 @@ app.post(
       response.status(400).json({ error: "Expiry date must be after registration date" });
       return;
     }
-    const itemIds = request.body.itemIds === undefined
-      ? previous.items.map((row) => row.itemId)
-      : input.itemIds;
+    const registeredItems = request.body.registeredItems === undefined
+      ? previous.registeredItems
+      : input.registeredItems;
     const renewal = await prisma.$transaction(async (transaction) => {
       const created = await transaction.registration.create({
         data: {
@@ -3516,11 +3566,10 @@ app.post(
           expiryDate: input.expiryDate,
           notes: input.notes,
           renewedFromId: previous.id,
-          items: { create: itemIds.map((itemId) => ({ itemId })) },
+          registeredItems,
         },
         include: {
           institution: true,
-          items: { include: { item: true } },
           payments: true,
           renewals: true,
         },

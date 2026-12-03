@@ -70,6 +70,11 @@ enum BidBondStatus {
   EXPIRED
 }
 
+enum BidBondType {
+  BANK
+  CASH
+}
+
 enum TenderReadingMethod {
   CALL
   VISIT
@@ -186,7 +191,6 @@ model Item {
   active             Boolean  @default(true)
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
-  registrationItems  RegistrationItem[]
   tenderItems        TenderItem[]
 
   @@index([categoryId])
@@ -281,22 +285,13 @@ model Registration {
   renewedFromId     String?
   renewedFrom       Registration?      @relation("RegistrationRenewals", fields: [renewedFromId], references: [id], onDelete: Restrict)
   renewals          Registration[]     @relation("RegistrationRenewals")
-  items             RegistrationItem[]
+  registeredItems   String[]           @default([])
   payments          RegistrationPayment[]
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
 
   @@unique([institutionId, year])
   @@index([expiryDate])
-}
-
-model RegistrationItem {
-  registrationId String
-  itemId         String
-  registration   Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
-  item           Item         @relation(fields: [itemId], references: [id], onDelete: Restrict)
-
-  @@id([registrationId, itemId])
 }
 
 model RegistrationPayment {
@@ -344,6 +339,7 @@ model Tender {
   responsibleRepId      String
   responsibleRep        User        @relation("TenderResponsibleRep", fields: [responsibleRepId], references: [id], onDelete: Restrict)
   bidBondRequired       Boolean     @default(false)
+  bidBondType           BidBondType?
   bidBondAmount         Decimal?    @db.Decimal(14, 2)
   bidBondBank           String?
   bidBondNumber         String?

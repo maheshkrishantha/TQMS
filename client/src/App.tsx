@@ -104,7 +104,7 @@ type Registration = {
   status: "ACTIVE" | "EXPIRING_SOON" | "EXPIRED" | "RENEWED";
   daysUntilExpiry: number;
   institution: Institution;
-  items: { item: Item }[];
+  registeredItems: string[];
   payments: {
     id: string;
     amount: string;
@@ -194,6 +194,7 @@ type TenderRecord = {
   responsibleRepId: string;
   responsibleRep: { id: string; fullName: string; email: string };
   bidBondRequired: boolean;
+  bidBondType: "BANK" | "CASH" | null;
   bidBondAmount: string | null;
   bidBondBank: string | null;
   bidBondNumber: string | null;
@@ -800,6 +801,7 @@ function App() {
   const [newRegistrationOpen, setNewRegistrationOpen] = useState(false);
   const [tenderCreateOpen, setTenderCreateOpen] = useState(false);
   const [payingFor, setPayingFor] = useState<Registration | null>(null);
+  const [editingRegistration, setEditingRegistration] = useState<Registration | null>(null);
   const [query, setQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -1256,6 +1258,19 @@ function App() {
           bank: values.get("bank") || null,
           paidBy: values.get("paidBy") || null,
         };
+      } else if (page === "registrations" && editingRegistration) {
+        path = `/api/registrations/${editingRegistration.id}`;
+        method = "PUT";
+        payload = {
+          registrationFee: Number(values.get("registrationFee")),
+          bondAmount: Number(values.get("bondAmount")),
+          registrationDate: values.get("registrationDate"),
+          expiryDate: values.get("expiryDate"),
+          registeredItems: String(values.get("registeredItems") ?? "")
+            .split(/\r?\n/)
+            .map((item) => item.trim())
+            .filter(Boolean),
+        };
       } else if (page === "registrations" && !renewing) {
         path = `/api/institutions/${values.get("institutionId")}/registrations`;
         payload = {
@@ -1264,7 +1279,10 @@ function App() {
           bondAmount: Number(values.get("bondAmount")),
           registrationDate: values.get("registrationDate"),
           expiryDate: values.get("expiryDate"),
-          itemIds: values.getAll("itemIds"),
+          registeredItems: String(values.get("registeredItems") ?? "")
+            .split(/\r?\n/)
+            .map((item) => item.trim())
+            .filter(Boolean),
         };
       } else if (page === "registrations" && renewing) {
         path = `/api/registrations/${renewing.id}/renew`;
@@ -1348,6 +1366,7 @@ function App() {
       setEditingSupplier(null);
       setRenewing(null);
       setPayingFor(null);
+      setEditingRegistration(null);
       setEditingUser(null);
       setUserEditorOpen(false);
       setEditingRole(null);
@@ -1372,7 +1391,9 @@ function App() {
           : page === "roles"
             ? editingRole ? "Custom role updated." : "Custom role created."
           : page === "registrations"
-            ? renewing
+            ? editingRegistration
+              ? "Supplier registration updated."
+              : renewing
               ? "Renewal recorded. The previous registration remains in history."
               : payingFor
                 ? "Payment recorded."
@@ -2002,7 +2023,18 @@ function App() {
             </ListPage>
           )}
           {page === "registrations" && (
-            <ListPage title="Supplier registrations" description="Track institutional registrations, yearly renewals and expiry dates." count={registrations.length} query={query} onQuery={updateQuery} action={can("registrations.create") && <button className="primary-button" onClick={() => { setRenewing(null); setNewRegistrationOpen((open) => !open); }}>＋ New registration</button>}>
+            <ListPage title="Supplier registrations" description="Track institutional registrations, yearly renewals and expiry dates." count={registrations.length} query={query} onQuery={updateQuery} action={can("registrations.create") && <button className="primary-button" onClick={() => { setRenewing(null); setEditingRegistration(null); setNewRegistrationOpen((open) => !open); }}>＋ New registration</button>}>
+              {editingRegistration && <Modal title={`Edit registration · ${editingRegistration.institution.name}`} onClose={() => setEditingRegistration(null)}><form className="editor-card modal-form" onSubmit={(event) => void submitForm(event)}>
+                <div className="editor-heading"><div><h2>Edit {editingRegistration.institution.name} · {editingRegistration.year}</h2><p>Update the fee, bond, dates, and registered items. Payment history is retained.</p></div><button type="button" className="icon-button" onClick={() => setEditingRegistration(null)} aria-label="Close form"><X size={18} /></button></div>
+                <div className="form-grid">
+                  <Field label="Registration fee (LKR)" name="registrationFee" type="number" required defaultValue={editingRegistration.registrationFee} />
+                  <Field label="Bond amount (LKR)" name="bondAmount" type="number" required defaultValue={editingRegistration.bondAmount} />
+                  <Field label="Registration date" name="registrationDate" type="date" required defaultValue={editingRegistration.registrationDate.slice(0, 10)} />
+                  <Field label="Expiry date" name="expiryDate" type="date" required defaultValue={editingRegistration.expiryDate.slice(0, 10)} />
+                  <label className="field field-wide"><span>Registered items</span><textarea name="registeredItems" rows={5} maxLength={10000} defaultValue={editingRegistration.registeredItems.join("\n")} placeholder="Enter one item per line" /><small className="field-hint">Type each registered item on a separate line.</small></label>
+                </div>
+                <FormActions onCancel={() => setEditingRegistration(null)} label="Save changes" />
+              </form></Modal>}
               {payingFor && <Modal title={`Record payment · ${payingFor.institution.name}`} onClose={() => setPayingFor(null)}><form className="editor-card modal-form" onSubmit={(event) => void submitForm(event)}>
                 <div className="editor-heading"><div><h2>Record payment · {payingFor.institution.name}</h2><p>Keep fee and bond receipts linked to this registration year.</p></div><button type="button" className="icon-button" onClick={() => setPayingFor(null)} aria-label="Close form"><X size={18} /></button></div>
                 <div className="form-grid">
@@ -2053,7 +2085,7 @@ function App() {
                   <Field label="Bond amount (LKR)" name="bondAmount" type="number" required defaultValue={0} />
                   <Field label="Registration date" name="registrationDate" type="date" required defaultValue={todayInput} />
                   <Field label="Expiry date" name="expiryDate" type="date" required defaultValue={expiryInput} />
-                  <div className="field field-wide"><span>Registered items</span><RegistrationItemPicker /></div>
+                  <label className="field field-wide"><span>Registered items</span><textarea name="registeredItems" rows={5} maxLength={10000} placeholder="Enter one item per line" /><small className="field-hint">Type each registered item on a separate line.</small></label>
                 </div>
                 <FormActions onCancel={() => setNewRegistrationOpen(false)} label="Save registration" />
               </form></Modal>}
@@ -2063,7 +2095,7 @@ function App() {
                 <div><span>Expired</span><strong className="text-red">{registrations.filter((row) => row.status === "EXPIRED").length}</strong></div>
                 <div><span>Institutions</span><strong>{institutions.length}</strong></div>
               </div>
-              <div className="table-card"><RegistrationTable rows={registrationPage.rows} canRenew={can("registrations.manage")} canRecordPayment={can("registrationPayments.manage")} onRenew={setRenewing} onPayment={setPayingFor} /></div>
+              <div className="table-card"><RegistrationTable rows={registrationPage.rows} canEdit={can("registrations.manage")} canRenew={can("registrations.manage")} canRecordPayment={can("registrationPayments.manage")} onEdit={setEditingRegistration} onRenew={setRenewing} onPayment={setPayingFor} /></div>
               <Pagination page={registrationPage.page} totalPages={registrationPage.totalPages} total={filteredRegistrations.length} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
             </ListPage>
           )}
@@ -2506,6 +2538,7 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
   onCancel: () => void;
 }) {
   const [type, setType] = useState<TenderRecord["type"]>("OPEN");
+  const [bidBondType, setBidBondType] = useState<"BANK" | "CASH">("BANK");
   const [lines, setLines] = useState<TenderLineDraft[]>([{ itemId: "", description: "", specification: "", quantity: "1", unit: "", estimatedUnitPrice: "" }]);
   function updateLine(index: number, patch: Partial<TenderLineDraft>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
@@ -2526,8 +2559,9 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
       district: values.get("district") || null,
       responsibleRepId: values.get("responsibleRepId"),
       bidBondRequired: values.has("bidBondRequired"),
+      bidBondType: values.has("bidBondRequired") ? bidBondType : null,
       bidBondAmount: values.get("bidBondAmount") ? Number(values.get("bidBondAmount")) : null,
-      bidBondBank: values.get("bidBondBank") || null,
+      bidBondBank: values.has("bidBondRequired") && bidBondType === "BANK" ? values.get("bidBondBank") || null : null,
       bidBondNumber: values.get("bidBondNumber") || null,
       bidBondIssueDate: values.get("bidBondIssueDate") || null,
       bidBondExpiryDate: values.get("bidBondExpiryDate") || null,
@@ -2557,7 +2591,8 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
       <AreaFields areas={areas} />
       <label className="field field-wide tender-bond-checkbox"><span><input name="bidBondRequired" type="checkbox" /> Bid bond required</span></label>
       <Field label="Bid bond amount (LKR)" name="bidBondAmount" type="number" />
-      <label className="field"><span>Bond bank</span><select name="bidBondBank" defaultValue=""><option value="">Select bank</option>{banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} · {bank.code}</option>)}</select></label>
+      <label className="field"><span>Bid bond type</span><select name="bidBondType" value={bidBondType} onChange={(event) => setBidBondType(event.target.value as "BANK" | "CASH")}><option value="BANK">Bank</option><option value="CASH">Cash bond</option></select></label>
+      {bidBondType === "BANK" && <label className="field"><span>Bond bank</span><select name="bidBondBank" defaultValue=""><option value="">Select bank</option>{banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} · {bank.code}</option>)}</select></label>}
       <Field label="Bond number" name="bidBondNumber" />
       <Field label="Bond issue date" name="bidBondIssueDate" type="date" />
       <Field label="Bond expiry date" name="bidBondExpiryDate" type="date" />
@@ -2708,106 +2743,6 @@ function useItemSearch(open: boolean, query: string) {
   }, [open, query]);
 
   return { items, loading, error, setLoading };
-}
-
-function RegistrationItemPicker() {
-  const [selectedItems, setSelectedItems] = useState<Item[]>([]);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const pickerRef = useRef<HTMLDivElement>(null);
-  const { items, loading, error, setLoading } = useItemSearch(open, query);
-  const selectedIds = new Set(selectedItems.map((item) => item.id));
-  const availableItems = items.filter((item) => !selectedIds.has(item.id));
-
-  useEffect(() => {
-    if (!open) return;
-    function closeOnOutsideClick(event: PointerEvent) {
-      if (!pickerRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-        setQuery("");
-        setLoading(false);
-      }
-    }
-    document.addEventListener("pointerdown", closeOnOutsideClick);
-    return () => document.removeEventListener("pointerdown", closeOnOutsideClick);
-  }, [open, setLoading]);
-
-  function addItem(item: Item) {
-    setSelectedItems((current) => [...current, item]);
-    setQuery("");
-    setLoading(true);
-  }
-
-  function toggleMenu() {
-    setOpen((current) => !current);
-    setQuery("");
-    setLoading(!open);
-  }
-
-  return <div className="registration-item-selector">
-    <div className="registration-item-picker" ref={pickerRef}>
-      <button
-        type="button"
-        className="registration-item-picker-trigger"
-        aria-haspopup="listbox"
-        aria-expanded={open}
-        onClick={toggleMenu}
-      >
-        <span>{selectedItems.length ? `Add another item · ${selectedItems.length} selected` : "Search and add items"}</span>
-        <ChevronDown size={16} />
-      </button>
-      {open && <div className="registration-item-picker-menu">
-        <label className="registration-item-picker-search">
-          <Search size={15} />
-          <input
-            type="search"
-            role="combobox"
-            aria-label="Search registered items"
-            aria-autocomplete="list"
-            aria-expanded={open}
-            autoFocus
-            placeholder="Search by item name or code"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setLoading(true);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") {
-                setOpen(false);
-                setQuery("");
-                setLoading(false);
-              }
-            }}
-          />
-        </label>
-        <div className="registration-item-picker-options" role="listbox" aria-label="Available items" aria-multiselectable="true">
-          {loading && <p>Searching items…</p>}
-          {!loading && error && <p>{error}</p>}
-          {!loading && !error && availableItems.map((item) => <button
-            type="button"
-            role="option"
-            aria-selected="false"
-            key={item.id}
-            onClick={() => addItem(item)}
-          >
-            <strong>{item.name}</strong>
-            <small>{item.code}{item.category?.name ? ` · ${item.category.name}` : ""}</small>
-          </button>)}
-          {!loading && !error && availableItems.length === 0 && <p>{items.length ? "All matching items are already selected." : query ? "No matching items." : "No active items available."}</p>}
-        </div>
-      </div>}
-    </div>
-    {selectedItems.length
-      ? <ul className="registration-selected-items">
-        {selectedItems.map((item) => <li key={item.id}>
-          <span><strong>{item.name}</strong><small>{item.code}</small></span>
-          <button type="button" className="text-button" aria-label={`Remove ${item.name}`} onClick={() => setSelectedItems((current) => current.filter(({ id }) => id !== item.id))}>Remove</button>
-          <input type="hidden" name="itemIds" value={item.id} />
-        </li>)}
-      </ul>
-      : <small className="field-hint">No items selected.</small>}
-  </div>;
 }
 
 function TendersTable({ rows, selectedId, onSelect }: { rows: TenderRecord[]; selectedId?: string; onSelect: (id: string) => void }) {
@@ -3422,6 +3357,10 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
   const [priceRecommendations, setPriceRecommendations] = useState<Record<string, number>>({});
   const [editingBidBondDetails, setEditingBidBondDetails] = useState(false);
   const [savingBidBondDetails, setSavingBidBondDetails] = useState(false);
+  const [bidBondType, setBidBondType] = useState<"BANK" | "CASH">(tender.bidBondType ?? "BANK");
+  useEffect(() => {
+    setBidBondType(tender.bidBondType ?? "BANK");
+  }, [tender.id, tender.bidBondType]);
   const latest = tender.quotations[0];
   const canPrepareQuotation = currentUser.permissions?.includes("quotations.prepare")
     ?? ["ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_REP"].includes(currentUser.role);
@@ -3444,7 +3383,10 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
     </div>
     {tender.registrationWarning && <div className="feedback error-feedback">Supplier registration is not valid through this tender's closing date.</div>}
     {tender.bidBondRequired && <>
-      <div className="bond-summary"><strong>Bid bond</strong><span>{tender.bidBondAmount ? currency(tender.bidBondAmount) : "Amount not entered"}</span><span>{bankLabel(tender.bidBondBank, banks)}</span><span>{tender.bidBondNumber || "Bond number not entered"}</span><StatusBadge status={tender.bidBondStatus ?? "REQUESTED"} />{canManageBidBond && <button type="button" className="secondary-button" onClick={() => setEditingBidBondDetails((editing) => !editing)}>{editingBidBondDetails ? "Cancel details edit" : "Edit bond details"}</button>}</div>
+      <div className="bond-summary"><strong>Bid bond</strong><span>{tender.bidBondAmount ? currency(tender.bidBondAmount) : "Amount not entered"}</span><span>{tender.bidBondType === "CASH" ? "Cash bond" : `Bank · ${bankLabel(tender.bidBondBank, banks)}`}</span><span>{tender.bidBondNumber || "Bond number not entered"}</span><StatusBadge status={tender.bidBondStatus ?? "REQUESTED"} />{canManageBidBond && <button type="button" className="secondary-button" onClick={() => {
+        if (editingBidBondDetails) setBidBondType(tender.bidBondType ?? "BANK");
+        setEditingBidBondDetails((editing) => !editing);
+      }}>{editingBidBondDetails ? "Cancel details edit" : "Edit bond details"}</button>}</div>
       {editingBidBondDetails && canManageBidBond && <form className="form-grid bond-details-editor" onSubmit={async (event) => {
         event.preventDefault();
         const values = new FormData(event.currentTarget);
@@ -3452,8 +3394,9 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
         setSavingBidBondDetails(true);
         try {
           const saved = await onResultAction(`/api/tenders/${tender.id}/bid-bond`, "PATCH", {
+            bidBondType: values.get("bidBondType"),
             bidBondAmount: amount ? Number(amount) : null,
-            bidBondBank: values.get("bidBondBank") || null,
+            bidBondBank: values.get("bidBondType") === "BANK" ? values.get("bidBondBank") || null : null,
             bidBondNumber: values.get("bidBondNumber") || null,
             bidBondIssueDate: values.get("bidBondIssueDate") || null,
             bidBondExpiryDate: values.get("bidBondExpiryDate") || null,
@@ -3465,7 +3408,8 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
         }
       }}>
         <label className="field"><span>Bond amount (LKR)</span><input name="bidBondAmount" type="number" min="0" step="0.01" defaultValue={tender.bidBondAmount ?? ""} /></label>
-        <label className="field"><span>Bond bank</span><select name="bidBondBank" defaultValue={tender.bidBondBank ?? ""}><option value="">Select bank</option>{banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} · {bank.code}</option>)}</select></label>
+        <label className="field"><span>Bid bond type</span><select name="bidBondType" value={bidBondType} onChange={(event) => setBidBondType(event.target.value as "BANK" | "CASH")}><option value="BANK">Bank</option><option value="CASH">Cash bond</option></select></label>
+        {bidBondType === "BANK" && <label className="field"><span>Bond bank</span><select name="bidBondBank" defaultValue={tender.bidBondBank ?? ""}><option value="">Select bank</option>{banks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} · {bank.code}</option>)}</select></label>}
         <label className="field"><span>Bond number</span><input name="bidBondNumber" maxLength={100} defaultValue={tender.bidBondNumber ?? ""} /></label>
         <label className="field"><span>Issue date</span><input name="bidBondIssueDate" type="date" defaultValue={tender.bidBondIssueDate?.slice(0, 10) ?? ""} /></label>
         <label className="field"><span>Expiry date</span><input name="bidBondExpiryDate" type="date" defaultValue={tender.bidBondExpiryDate?.slice(0, 10) ?? ""} /></label>
@@ -3476,7 +3420,10 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
           <option value="RETURNED">Returned</option>
           <option value="EXPIRED">Expired</option>
         </select></label>
-        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => setEditingBidBondDetails(false)} disabled={savingBidBondDetails}>Cancel</button><button type="submit" className="primary-button" disabled={savingBidBondDetails}>{savingBidBondDetails ? "Saving…" : "Save bond details"}<span>→</span></button></div>
+        <div className="form-actions"><button type="button" className="secondary-button" onClick={() => {
+          setBidBondType(tender.bidBondType ?? "BANK");
+          setEditingBidBondDetails(false);
+        }} disabled={savingBidBondDetails}>Cancel</button><button type="submit" className="primary-button" disabled={savingBidBondDetails}>{savingBidBondDetails ? "Saving…" : "Save bond details"}<span>→</span></button></div>
       </form>}
     </>}
     <DocumentAttachments
@@ -3731,8 +3678,8 @@ function PaymentDocumentControl({ paymentId, type, document, onUpload, onRemove 
   </div>;
 }
 
-function RegistrationTable({ rows, canRenew, canRecordPayment, onRenew, onPayment }: { rows: Registration[]; canRenew: boolean; canRecordPayment: boolean; onRenew: (row: Registration) => void; onPayment: (row: Registration) => void }) {
-  return <table><thead><tr><th>INSTITUTION</th><th>YEAR</th><th>REGISTERED ITEMS</th><th>FEE / BOND</th><th>EXPIRY</th><th>STATUS</th>{(canRenew || canRecordPayment) && <th />}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.institution.name}</strong><small>{[row.institution.district, row.institution.province].filter(Boolean).join(", ") || "Institution"}</small></span></div></td><td>{row.year}</td><td>{row.items.length ? row.items.map((entry) => entry.item.name).join(", ") : "—"}</td><td>{currency(row.registrationFee)}<small className="sub-cell">Bond {currency(row.bondAmount)}</small></td><td>{formatDate(row.expiryDate)}<small className="sub-cell">{row.daysUntilExpiry >= 0 ? `${row.daysUntilExpiry} days left` : `${Math.abs(row.daysUntilExpiry)} days overdue`}</small></td><td><StatusBadge status={row.status} /></td>{(canRenew || canRecordPayment) && <td className="table-actions">{canRenew && row.status !== "RENEWED" && <button className="small-button" onClick={() => onRenew(row)}>Renew</button>}{canRecordPayment && <button className="text-button" onClick={() => onPayment(row)}>＋ Payment</button>}</td>}</tr>)}</tbody></table>;
+function RegistrationTable({ rows, canEdit, canRenew, canRecordPayment, onEdit, onRenew, onPayment }: { rows: Registration[]; canEdit: boolean; canRenew: boolean; canRecordPayment: boolean; onEdit: (row: Registration) => void; onRenew: (row: Registration) => void; onPayment: (row: Registration) => void }) {
+  return <table><thead><tr><th>INSTITUTION</th><th>YEAR</th><th>REGISTERED ITEMS</th><th>FEE / BOND</th><th>EXPIRY</th><th>STATUS</th>{(canEdit || canRenew || canRecordPayment) && <th />}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.institution.name}</strong><small>{[row.institution.district, row.institution.province].filter(Boolean).join(", ") || "Institution"}</small></span></div></td><td>{row.year}</td><td>{row.registeredItems.length ? row.registeredItems.join(", ") : "—"}</td><td>{currency(row.registrationFee)}<small className="sub-cell">Bond {currency(row.bondAmount)}</small></td><td>{formatDate(row.expiryDate)}<small className="sub-cell">{row.daysUntilExpiry >= 0 ? `${row.daysUntilExpiry} days left` : `${Math.abs(row.daysUntilExpiry)} days overdue`}</small></td><td><StatusBadge status={row.status} /></td>{(canEdit || canRenew || canRecordPayment) && <td className="table-actions">{canEdit && <button type="button" className="text-button" onClick={() => onEdit(row)}>Edit</button>}{canRenew && row.status !== "RENEWED" && <button type="button" className="small-button" onClick={() => onRenew(row)}>Renew</button>}{canRecordPayment && <button type="button" className="text-button" onClick={() => onPayment(row)}>＋ Payment</button>}</td>}</tr>)}</tbody></table>;
 }
 
 function UsersTable({ rows, currentUser, onEdit, onToggle }: { rows: (User & { active?: boolean })[]; currentUser: User; onEdit: (row: User & { active?: boolean }) => void; onToggle: (row: User & { active?: boolean }) => void }) {

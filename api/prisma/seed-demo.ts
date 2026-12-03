@@ -288,6 +288,7 @@ async function seedDemoData(): Promise<void> {
           district: "Colombo",
           responsibleRepId: admin.id,
           bidBondRequired: index % 2 === 0,
+          bidBondType: index % 2 === 0 ? "BANK" : null,
           bidBondAmount: index % 2 === 0 ? 25000 + index * 100 : null,
           bidBondBank: index % 2 === 0 ? "Demo Bank" : null,
           bidBondNumber: index % 2 === 0 ? `${demoPrefix}-BOND-${suffix}` : null,
