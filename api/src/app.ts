@@ -1066,6 +1066,50 @@ app.put(
   }),
 );
 
+app.post(
+  "/api/company/operational-data/clear",
+  requireAuth,
+  requireCsrf,
+  adminOnly,
+  route(async (request, response) => {
+    z.object({ confirmation: z.literal("DELETE OPERATIONAL DATA") }).parse(request.body);
+
+    const deleted = await prisma.$transaction(async (transaction) => {
+      await transaction.$executeRaw`
+        DELETE FROM "Notification"
+        WHERE "referenceId" IN (
+          SELECT "id" FROM "Tender"
+          UNION
+          SELECT "id" FROM "Registration"
+          UNION
+          SELECT "id" FROM "Quotation"
+          UNION
+          SELECT "id" FROM "PurchaseOrder"
+          UNION
+          SELECT "id" FROM "SupplierPrice"
+        )
+      `;
+
+      const registrations = await transaction.registration.count();
+      const tenders = await transaction.tender.count();
+
+      await transaction.$executeRaw`TRUNCATE TABLE "Registration", "Tender" CASCADE`;
+      await writeAudit(
+        transaction,
+        request.user?.id,
+        "DELETE_OPERATIONAL_DATA",
+        "OperationalData",
+        undefined,
+        { registrations, tenders },
+      );
+
+      return { registrations, tenders };
+    }, { maxWait: 10_000, timeout: 300_000 });
+
+    response.json({ deleted });
+  }),
+);
+
 app.delete(
   "/api/company/item-master",
   requireAuth,

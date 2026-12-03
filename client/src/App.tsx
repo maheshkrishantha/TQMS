@@ -393,6 +393,7 @@ const businessThemeLabels: Record<BusinessTheme, string> = {
   ocean: "Ocean blue",
   plum: "Plum",
 };
+const operationalDataConfirmation = "DELETE OPERATIONAL DATA";
 
 async function request<T>(
   path: string,
@@ -789,6 +790,9 @@ function App() {
   const [roleEditorOpen, setRoleEditorOpen] = useState(false);
   const [newRoleBaseRole, setNewRoleBaseRole] = useState<Role>("SALES_REP");
   const [companyEditorOpen, setCompanyEditorOpen] = useState(false);
+  const [operationalCleanupOpen, setOperationalCleanupOpen] = useState(false);
+  const [operationalCleanupConfirmation, setOperationalCleanupConfirmation] = useState("");
+  const [operationalCleanupLoading, setOperationalCleanupLoading] = useState(false);
   const [institutionEditorOpen, setInstitutionEditorOpen] = useState(false);
   const [passwordEditorOpen, setPasswordEditorOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -1477,6 +1481,38 @@ function App() {
     }
   }
 
+  async function clearOperationalData(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError("");
+    setSuccess("");
+    setOperationalCleanupLoading(true);
+    try {
+      const result = await request<{ deleted: { registrations: number; tenders: number } }>(
+        "/api/company/operational-data/clear",
+        {
+          method: "POST",
+          body: JSON.stringify({ confirmation: operationalCleanupConfirmation }),
+        },
+        csrfToken,
+      );
+      setRegistrations([]);
+      setTenders([]);
+      setSelectedTender(null);
+      setTenderResults(null);
+      setDashboard(undefined);
+      setTenderReport(null);
+      setPredictionAccuracy(null);
+      setNotices([]);
+      setOperationalCleanupOpen(false);
+      setOperationalCleanupConfirmation("");
+      setSuccess(`Deleted ${result.deleted.registrations} registration(s) and ${result.deleted.tenders} tender(s), including their dependent operational data. Users, master data, and audit logs were preserved.`);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to clear operational data");
+    } finally {
+      setOperationalCleanupLoading(false);
+    }
+  }
+
   async function toggleUser(target: User) {
     try {
       await request(`/api/users/${target.id}`, {
@@ -2112,6 +2148,10 @@ function App() {
                 <div><h2>Delete item master data</h2><p>Permanently remove all items, categories, brands, and units. Tender and registration history is preserved, so this action is blocked while any catalogue item is linked to those records. Deletion is temporarily disabled.</p></div>
                 <button className="danger-button" disabled title="Temporarily disabled" onClick={() => void deleteAllItemMasterData()}>Delete all item master data</button>
               </section>}
+              {user.role === "ADMIN" && !user.customRoleId && <section className="danger-zone">
+                <div><h2>Delete operational data</h2><p>Permanently delete all supplier registrations, tenders, and records linked to them. Users, master data, and audit logs are preserved. Take a verified database backup first.</p></div>
+                <button className="danger-button" onClick={() => { setError(""); setSuccess(""); setOperationalCleanupConfirmation(""); setOperationalCleanupOpen(true); }}>Delete operational data</button>
+              </section>}
             </>
           )}
           {page === "users" && (
@@ -2212,6 +2252,37 @@ function App() {
               </div>
               <FormActions onCancel={() => setCompanyEditorOpen(false)} label="Save company profile" />
             </form>
+          </Modal>}
+          {operationalCleanupOpen && page === "company" && user.role === "ADMIN" && !user.customRoleId && <Modal
+           title="Delete operational data"
+           onClose={() => {
+             if (!operationalCleanupLoading) {
+               setOperationalCleanupOpen(false);
+               setOperationalCleanupConfirmation("");
+             }
+           }}
+          >
+           <form className="editor-card modal-form settings-form" onSubmit={(event) => void clearOperationalData(event)}>
+             <div className="editor-heading"><div><h2>Delete operational data</h2><p>This permanently removes supplier registrations, tenders, and all records that depend on them.</p></div><ShieldCheck size={20} /></div>
+             <p className="feedback error-feedback" role="alert">This cannot be undone. Take and verify a production database backup before continuing. Users, master data, and existing audit logs are preserved.</p>
+             {error && <p className="feedback error-feedback" role="alert">{error}</p>}
+             <label className="field field-wide">
+               <span>Type <strong>{operationalDataConfirmation}</strong> to confirm</span>
+               <input
+                 autoComplete="off"
+                 name="operationalCleanupConfirmation"
+                 onChange={(event) => setOperationalCleanupConfirmation(event.target.value)}
+                 required
+                 value={operationalCleanupConfirmation}
+               />
+             </label>
+             <div className="form-actions">
+               <button type="button" className="secondary-button" disabled={operationalCleanupLoading} onClick={() => { setOperationalCleanupOpen(false); setOperationalCleanupConfirmation(""); }}>Cancel</button>
+               <button type="submit" className="danger-button" disabled={operationalCleanupLoading || operationalCleanupConfirmation !== operationalDataConfirmation}>
+                 {operationalCleanupLoading ? "Deleting…" : "Permanently delete"}
+               </button>
+             </div>
+           </form>
           </Modal>}
           {passwordEditorOpen && page === "security" && <Modal title="Change password" onClose={() => setPasswordEditorOpen(false)}>
             <form className="editor-card modal-form settings-form" onSubmit={(event) => void changePassword(event)}>

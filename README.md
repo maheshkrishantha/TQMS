@@ -134,6 +134,8 @@ The API creates the first Administrator account from the environment variables a
 
 For a native install behind Tailscale Serve/Funnel or another same-server reverse proxy, set `HOST=127.0.0.1` so the API is not directly reachable on other network interfaces. Leave `HOST` unset for Docker Compose so the container can accept connections through its Docker network.
 
+Administrators can clear operational records from **Administration → Business settings → Delete operational data**. This permanently deletes supplier registrations, tenders, and dependent operational records while preserving users, master data, and audit logs. The action requires typing `DELETE OPERATIONAL DATA`; take and verify a production backup before using it.
+
 ### Docker API server and Cloudflare Pages
 
 For a Docker-based API/PostgreSQL server, copy `.env.production.example` to `.env.production`, replace every placeholder, and set `DATABASE_URL` to use the Compose database service (`db`). Use a long URL-safe database password or URL-encode it in the connection string. Set `CLIENT_ORIGIN` to the exact Cloudflare Pages custom-domain origin and generate a unique `JWT_SECRET`.
