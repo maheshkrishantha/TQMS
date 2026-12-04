@@ -11,6 +11,8 @@ test("built-in permissions follow the role catalog", () => {
   assert.equal(baseRolePermissions.ADMIN.includes("company.edit"), true);
   assert.equal(baseRolePermissions.SALES_REP.includes("quotations.prepare"), true);
   assert.equal(baseRolePermissions.SALES_REP.includes("pricingCosts.view"), false);
+  assert.equal(baseRolePermissions.TENDER_MANAGER.includes("institutions.create"), true);
+  assert.equal(baseRolePermissions.TENDER_MANAGER.includes("institutions.manage"), false);
 });
 
 test("API routes map to the expected permission and unknown routes stay unmapped", () => {

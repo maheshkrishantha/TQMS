@@ -15,6 +15,7 @@ const quotationRoles: Role[] = ["ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_RE
 const predictionRoles: Role[] = ["ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_REP", "COSTING"];
 const resultsRoles: Role[] = ["ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_REP", "COSTING", "ACCOUNTS"];
 const registrationRoles: Role[] = ["ADMIN", "COSTING", "ACCOUNTS"];
+const institutionCreatorRoles: Role[] = ["ADMIN", "TENDER_MANAGER", "COSTING", "ACCOUNTS"];
 
 export const permissionCatalog: PermissionDefinition[] = [
   { id: "dashboard.view", module: "Dashboard", action: "View", label: "View dashboard", roles: allRoles },
@@ -42,7 +43,7 @@ export const permissionCatalog: PermissionDefinition[] = [
   { id: "competitors.create", module: "Competitors", action: "Create", label: "Add competitors", roles: ["ADMIN", "TENDER_MANAGER"] },
   { id: "competitors.manage", module: "Competitors", action: "Manage", label: "Update and deactivate competitors", roles: ["ADMIN", "TENDER_MANAGER"] },
   { id: "institutions.view", module: "Institutions", action: "View", label: "View institutions", roles: allRoles },
-  { id: "institutions.create", module: "Institutions", action: "Create", label: "Add institutions", roles: registrationRoles },
+  { id: "institutions.create", module: "Institutions", action: "Create", label: "Add institutions", roles: institutionCreatorRoles },
   { id: "institutions.manage", module: "Institutions", action: "Manage", label: "Edit institutions", roles: registrationRoles },
   { id: "registrations.view", module: "Registrations", action: "View", label: "View registrations", roles: registrationRoles },
   { id: "registrations.create", module: "Registrations", action: "Create", label: "Create supplier registrations", roles: registrationRoles },

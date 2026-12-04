@@ -49,6 +49,7 @@ const adminOnly: express.RequestHandler = (request, response, next) => {
 const managerRoles = allowRoles("ADMIN", "TENDER_MANAGER");
 const itemEditorRoles = allowRoles("ADMIN", "COSTING");
 const registrationRoles = allowRoles("ADMIN", "COSTING", "ACCOUNTS");
+const institutionCreatorRoles = allowRoles("ADMIN", "TENDER_MANAGER", "COSTING", "ACCOUNTS");
 const tenderReaderRoles = allowRoles("ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_REP", "COSTING", "ACCOUNTS");
 const tenderEditorRoles = allowRoles("ADMIN", "TENDER_MANAGER", "SALES_REP");
 const resultsEditorRoles = allowRoles("ADMIN", "DIRECTOR", "TENDER_MANAGER", "SALES_REP", "COSTING", "ACCOUNTS");
@@ -3339,7 +3340,7 @@ app.post(
   "/api/institutions",
   requireAuth,
   requireCsrf,
-  registrationRoles,
+  institutionCreatorRoles,
   route(async (request, response) => {
     const institution = await prisma.$transaction(async (transaction) => {
       const created = await transaction.institution.create({ data: institutionSchema.parse(request.body) });
