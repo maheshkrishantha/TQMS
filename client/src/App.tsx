@@ -1718,7 +1718,7 @@ function App() {
     }, csrfToken);
   }
 
-  async function createQuotation(tenderId: string, payload: Record<string, unknown>) {
+  async function createQuotation(tenderId: string, payload: Record<string, unknown>): Promise<void> {
     try {
       const quotation = await request<Quotation & { minimumMarginWarnings: { item: string; marginPercent: number }[] }>(`/api/tenders/${tenderId}/quotations`, {
         method: "POST",
@@ -1939,7 +1939,7 @@ function App() {
                   currentUser={user}
                   onClose={() => { setSelectedTender(null); setTenderResults(null); }}
                   onAddPrice={addSupplierPrice}
-                  onCreateQuotation={(payload) => void createQuotation(selectedTender.id, payload)}
+                  onCreateQuotation={(payload) => createQuotation(selectedTender.id, payload)}
                   onQuotationAction={(quotationId, action) => void quotationAction(quotationId, action)}
                   onSubmitTender={() => void submitTender(selectedTender.id)}
                   onResultAction={(path, method, payload, message) => saveTenderResult(path, method, payload, message)}
@@ -2923,9 +2923,11 @@ type QuotationDraftLine = {
 function QuotationBuilder({ tender, canViewCosts, onSave, recommendedUnitPrices }: {
   tender: TenderRecord;
   canViewCosts: boolean;
-  onSave: (payload: Record<string, unknown>) => void;
+  onSave: (payload: Record<string, unknown>) => Promise<void>;
   recommendedUnitPrices: Record<string, number>;
 }) {
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [lines, setLines] = useState<QuotationDraftLine[]>(() => tender.items.map(() => ({
     pricingMethod: canViewCosts ? "PERCENTAGE" : "DIRECT",
     costBaseMethod: "LOWEST",
@@ -2940,26 +2942,34 @@ function QuotationBuilder({ tender, canViewCosts, onSave, recommendedUnitPrices 
   function change(index: number, patch: Partial<QuotationDraftLine>) {
     setLines((current) => current.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line));
   }
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    onSave({
-      validityDays: Number(values.get("validityDays")),
-      discountAmount: Number(values.get("discountAmount") || 0),
-      terms: values.get("terms") || null,
-      lines: lines.map((line, index) => ({
-        tenderItemId: tender.items[index].id,
-        pricingMethod: canViewCosts ? line.pricingMethod : "DIRECT",
-        costBaseMethod: canViewCosts ? line.costBaseMethod : "LOWEST",
-        supplierPriceId: canViewCosts ? line.supplierPriceId || null : null,
-        marginPercent: canViewCosts && line.pricingMethod === "PERCENTAGE" ? Number(line.marginPercent) : null,
-        directUnitPrice: line.pricingMethod === "DIRECT" ? Number(line.directUnitPrice) : null,
-        transportCost: canViewCosts ? Number(line.transportCost || 0) : 0,
-        installationCost: canViewCosts ? Number(line.installationCost || 0) : 0,
-        bondCost: canViewCosts ? Number(line.bondCost || 0) : 0,
-        commissionCost: canViewCosts ? Number(line.commissionCost || 0) : 0,
-      })),
-    });
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const values = new FormData(event.currentTarget);
+      await onSave({
+        validityDays: Number(values.get("validityDays")),
+        discountAmount: Number(values.get("discountAmount") || 0),
+        terms: values.get("terms") || null,
+        lines: lines.map((line, index) => ({
+          tenderItemId: tender.items[index].id,
+          pricingMethod: canViewCosts ? line.pricingMethod : "DIRECT",
+          costBaseMethod: canViewCosts ? line.costBaseMethod : "LOWEST",
+          supplierPriceId: canViewCosts ? line.supplierPriceId || null : null,
+          marginPercent: canViewCosts && line.pricingMethod === "PERCENTAGE" ? Number(line.marginPercent) : null,
+          directUnitPrice: line.pricingMethod === "DIRECT" ? Number(line.directUnitPrice) : null,
+          transportCost: canViewCosts ? Number(line.transportCost || 0) : 0,
+          installationCost: canViewCosts ? Number(line.installationCost || 0) : 0,
+          bondCost: canViewCosts ? Number(line.bondCost || 0) : 0,
+          commissionCost: canViewCosts ? Number(line.commissionCost || 0) : 0,
+        })),
+      });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }
   return <form className="editor-card quotation-builder" onSubmit={submit}>
     <div className="editor-heading"><div><h2>Prepare quotation V{tender.quotations.length + 1}</h2><p>{canViewCosts ? "Supplier prices are saved per item; choose a cost base and set the selling price method." : "Enter customer-facing prices. Supplier costs and margin details are hidden."}</p></div></div>
@@ -3003,7 +3013,7 @@ function QuotationBuilder({ tender, canViewCosts, onSave, recommendedUnitPrices 
       <Field label="Discount (LKR)" name="discountAmount" type="number" defaultValue={0} />
       <label className="field field-wide"><span>Terms and conditions</span><textarea name="terms" rows={3} /></label>
     </div>
-    <FormActions label="Save quotation draft" />
+    <FormActions label={saving ? "Saving quotation..." : "Save quotation draft"} disabled={saving} />
   </form>;
 }
 
@@ -3425,7 +3435,7 @@ function TenderDetailsPanel({ tender, results, resultsLoading, suppliers, banks,
   currentUser: User;
   onClose: () => void;
   onAddPrice: (itemId: string, payload: Record<string, unknown>) => Promise<boolean>;
-  onCreateQuotation: (payload: Record<string, unknown>) => void;
+  onCreateQuotation: (payload: Record<string, unknown>) => Promise<void>;
   onQuotationAction: (quotationId: string, action: "submit" | "approve" | "reject") => void;
   onSubmitTender: () => void;
   onResultAction: (path: string, method: "POST" | "PUT" | "PATCH" | "DELETE", payload?: Record<string, unknown>, successMessage?: string) => Promise<boolean>;
@@ -3942,8 +3952,8 @@ function RegisteredItemsField({ initialItems = [] }: { initialItems?: string[] }
   </div>;
 }
 
-function FormActions({ onCancel, label = "Save record" }: { onCancel?: () => void; label?: string }) {
-  return <div className="form-actions">{onCancel && <button type="button" className="secondary-button" onClick={onCancel}>Cancel</button>}<button className="primary-button">{label}<span>→</span></button></div>;
+function FormActions({ onCancel, label = "Save record", disabled = false }: { onCancel?: () => void; label?: string; disabled?: boolean }) {
+  return <div className="form-actions">{onCancel && <button type="button" className="secondary-button" onClick={onCancel}>Cancel</button>}<button className="primary-button" disabled={disabled}>{label}<span>→</span></button></div>;
 }
 
 function RowActions({ onEdit, onDeactivate }: { onEdit: () => void; onDeactivate?: () => void }) {
