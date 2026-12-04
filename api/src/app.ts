@@ -3350,6 +3350,24 @@ app.post(
   }),
 );
 
+app.put(
+  "/api/institutions/:id",
+  requireAuth,
+  requireCsrf,
+  registrationRoles,
+  route(async (request, response) => {
+    const institution = await prisma.$transaction(async (transaction) => {
+      const updated = await transaction.institution.update({
+        where: { id: paramId(request) },
+        data: institutionSchema.parse(request.body),
+      });
+      await writeAudit(transaction, request.user?.id, "UPDATE", "Institution", updated.id);
+      return updated;
+    });
+    response.json(institution);
+  }),
+);
+
 const registrationSchema = z.object({
   year: z.number().int().min(2000).max(2200),
   registrationFee: z.number().min(0),

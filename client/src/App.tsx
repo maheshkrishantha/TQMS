@@ -76,7 +76,16 @@ type Supplier = {
   address: string | null;
   active: boolean;
 };
-type Institution = { id: string; name: string; province: string | null; district: string | null };
+type Institution = {
+  id: string;
+  name: string;
+  province: string | null;
+  district: string | null;
+  address?: string | null;
+  contactNumber1?: string | null;
+  contactNumber2?: string | null;
+  contactPerson?: string | null;
+};
 type Area = { province: string; districts: string[] };
 type SriLankaBank = { code: string; name: string };
 type PaymentDocumentType = "CHEQUE_IMAGE" | "RECEIPT_COPY";
@@ -794,6 +803,7 @@ function App() {
   const [operationalCleanupConfirmation, setOperationalCleanupConfirmation] = useState("");
   const [operationalCleanupLoading, setOperationalCleanupLoading] = useState(false);
   const [institutionEditorOpen, setInstitutionEditorOpen] = useState(false);
+  const [editingInstitution, setEditingInstitution] = useState<Institution | null>(null);
   const [passwordEditorOpen, setPasswordEditorOpen] = useState(false);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [editing, setEditing] = useState<DataRow | null>(null);
@@ -1270,10 +1280,7 @@ function App() {
           bondAmount: Number(values.get("bondAmount")),
           registrationDate: values.get("registrationDate"),
           expiryDate: values.get("expiryDate"),
-          registeredItems: String(values.get("registeredItems") ?? "")
-            .split(/\r?\n/)
-            .map((item) => item.trim())
-            .filter(Boolean),
+          registeredItems: values.getAll("registeredItems").map((item) => String(item).trim()).filter(Boolean),
         };
       } else if (page === "registrations" && !renewing) {
         path = `/api/institutions/${values.get("institutionId")}/registrations`;
@@ -1283,10 +1290,7 @@ function App() {
           bondAmount: Number(values.get("bondAmount")),
           registrationDate: values.get("registrationDate"),
           expiryDate: values.get("expiryDate"),
-          registeredItems: String(values.get("registeredItems") ?? "")
-            .split(/\r?\n/)
-            .map((item) => item.trim())
-            .filter(Boolean),
+          registeredItems: values.getAll("registeredItems").map((item) => String(item).trim()).filter(Boolean),
         };
       } else if (page === "registrations" && renewing) {
         path = `/api/registrations/${renewing.id}/renew`;
@@ -1298,7 +1302,8 @@ function App() {
           expiryDate: values.get("expiryDate"),
         };
       } else if (page === "institutions") {
-        path = "/api/institutions";
+        path = editingInstitution ? `/api/institutions/${editingInstitution.id}` : "/api/institutions";
+        method = editingInstitution ? "PUT" : "POST";
         payload = {
           name: values.get("name"),
           province: values.get("province") || null,
@@ -1377,6 +1382,7 @@ function App() {
       setRoleEditorOpen(false);
       setCompanyEditorOpen(false);
       setInstitutionEditorOpen(false);
+      setEditingInstitution(null);
       setPasswordEditorOpen(false);
       setEditorOpen(false);
       setSupplierEditorOpen(false);
@@ -1389,7 +1395,9 @@ function App() {
             ? "Supplier details updated."
             : "Supplier added."
           : page === "institutions"
-          ? "Institution added."
+          ? editingInstitution
+            ? "Institution details updated."
+            : "Institution added."
           : page === "users"
             ? editingUser ? "User details and role updated." : "User created."
           : page === "roles"
@@ -2053,8 +2061,8 @@ function App() {
             </ListPage>
           )}
           {page === "institutions" && (
-            <ListPage title="Institutions" description="Maintain the organizations your suppliers register with." count={institutions.length} query={query} onQuery={updateQuery} action={can("institutions.create") && <button className="primary-button" onClick={() => setInstitutionEditorOpen(true)}>＋ Add institution</button>}>
-              <div className="table-card"><InstitutionTable rows={institutionPage.rows} /></div>
+            <ListPage title="Institutions" description="Maintain the organizations your suppliers register with." count={institutions.length} query={query} onQuery={updateQuery} action={can("institutions.create") && <button className="primary-button" onClick={() => { setEditingInstitution(null); setInstitutionEditorOpen(true); }}>＋ Add institution</button>}>
+              <div className="table-card"><InstitutionTable rows={institutionPage.rows} canManage={can("institutions.manage")} onEdit={(row) => { setEditingInstitution(row); setInstitutionEditorOpen(true); }} /></div>
               <Pagination page={institutionPage.page} totalPages={institutionPage.totalPages} total={filteredInstitutions.length} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
             </ListPage>
           )}
@@ -2067,7 +2075,7 @@ function App() {
                   <Field label="Bond amount (LKR)" name="bondAmount" type="number" required defaultValue={editingRegistration.bondAmount} />
                   <Field label="Registration date" name="registrationDate" type="date" required defaultValue={editingRegistration.registrationDate.slice(0, 10)} />
                   <Field label="Expiry date" name="expiryDate" type="date" required defaultValue={editingRegistration.expiryDate.slice(0, 10)} />
-                  <label className="field field-wide"><span>Registered items</span><textarea name="registeredItems" rows={5} maxLength={10000} defaultValue={editingRegistration.registeredItems.join("\n")} placeholder="Enter one item per line" /><small className="field-hint">Type each registered item on a separate line.</small></label>
+                  <RegisteredItemsField key={editingRegistration.id} initialItems={editingRegistration.registeredItems} />
                 </div>
                 <FormActions onCancel={() => setEditingRegistration(null)} label="Save changes" />
               </form></Modal>}
@@ -2121,7 +2129,7 @@ function App() {
                   <Field label="Bond amount (LKR)" name="bondAmount" type="number" required defaultValue={0} />
                   <Field label="Registration date" name="registrationDate" type="date" required defaultValue={todayInput} />
                   <Field label="Expiry date" name="expiryDate" type="date" required defaultValue={expiryInput} />
-                  <label className="field field-wide"><span>Registered items</span><textarea name="registeredItems" rows={5} maxLength={10000} placeholder="Enter one item per line" /><small className="field-hint">Type each registered item on a separate line.</small></label>
+                  <RegisteredItemsField key="new-registration" />
                 </div>
                 <FormActions onCancel={() => setNewRegistrationOpen(false)} label="Save registration" />
               </form></Modal>}
@@ -2220,17 +2228,17 @@ function App() {
               <div className="form-actions"><button className="primary-button" type="submit">{editingRole ? "Save role changes" : "Create role"}</button><button className="secondary-button" type="button" onClick={() => { setEditingRole(null); setRoleEditorOpen(false); }}>Cancel</button></div>
             </form>
           </Modal>}
-          {institutionEditorOpen && page === "institutions" && <Modal title="Add institution" onClose={() => setInstitutionEditorOpen(false)}>
+          {institutionEditorOpen && page === "institutions" && <Modal title={editingInstitution ? "Edit institution" : "Add institution"} onClose={() => { setInstitutionEditorOpen(false); setEditingInstitution(null); }}>
             <form className="editor-card modal-form" onSubmit={(event) => void submitForm(event)}>
-              <div className="editor-heading"><div><h2>Add an institution</h2><p>Institutions are selected when supplier registrations are recorded.</p></div><Building2 size={20} /></div>
+              <div className="editor-heading"><div><h2>{editingInstitution ? "Edit institution" : "Add an institution"}</h2><p>Institutions are selected when supplier registrations are recorded.</p></div><Building2 size={20} /></div>
               {error && <p className="feedback error-feedback" role="alert">{error}</p>}
               <div className="form-grid">
-                <Field label="Institution name" name="name" required />
-                <AreaFields areas={areas} />
-                <Field label="General contact number" name="contactNumber1" />
-                <Field label="Address" name="address" />
+                <Field label="Institution name" name="name" required defaultValue={editingInstitution?.name ?? ""} />
+                <AreaFields key={editingInstitution?.id ?? "new-institution"} areas={areas} provinceDefault={editingInstitution?.province ?? ""} districtDefault={editingInstitution?.district ?? ""} />
+                <Field label="General contact number" name="contactNumber1" defaultValue={editingInstitution?.contactNumber1 ?? ""} />
+                <Field label="Address" name="address" defaultValue={editingInstitution?.address ?? ""} />
               </div>
-              <FormActions onCancel={() => setInstitutionEditorOpen(false)} label="Add institution" />
+              <FormActions onCancel={() => { setInstitutionEditorOpen(false); setEditingInstitution(null); }} label={editingInstitution ? "Save changes" : "Add institution"} />
             </form>
           </Modal>}
           {companyEditorOpen && page === "company" && user.role === "ADMIN" && !user.customRoleId && <Modal title="Edit business settings" onClose={() => setCompanyEditorOpen(false)}>
@@ -2817,12 +2825,15 @@ function useItemSearch(open: boolean, query: string) {
 }
 
 function TendersTable({ rows, selectedId, onSelect }: { rows: TenderRecord[]; selectedId?: string; onSelect: (id: string) => void }) {
-  return <table><thead><tr><th>TENDER ID</th><th>REFERENCE / CUSTOMER</th><th>TYPE</th><th>CLOSING</th><th>REP</th><th>ITEMS</th><th>STATUS</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className={selectedId === row.id ? "selected-tender-row" : ""}>
-    <td><strong>{formatTenderNumber(row.tenderNumber)}</strong></td>
-    <td><div className="primary-cell"><span className="institution-avatar"><ClipboardList size={16} /></span><span><strong>{row.referenceNumber}</strong><small>{row.institution.name}{row.registrationWarning ? " · Registration warning" : ""}</small></span></div></td>
-    <td>{row.type.replace("_", " ")}</td><td>{formatDate(row.closingAt)}<small className="sub-cell">{new Intl.DateTimeFormat("en-LK", { hour: "numeric", minute: "2-digit" }).format(new Date(row.closingAt))}</small></td>
-    <td>{row.responsibleRep.fullName}</td><td>{row.items.length}</td><td><StatusBadge status={row.status} /></td>
-    <td><button className="text-button" aria-label={`Open tender ${row.referenceNumber}`} onClick={() => onSelect(row.id)}>Open</button></td>
+  return <table className="screen-fit-table tenders-table"><thead><tr><th>TENDER ID</th><th>REFERENCE / CUSTOMER</th><th>TYPE</th><th>CLOSING</th><th>REP</th><th>ITEMS</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id} className={selectedId === row.id ? "selected-tender-row" : ""}>
+    <td data-label="Tender ID"><strong>{formatTenderNumber(row.tenderNumber)}</strong></td>
+    <td data-label="Reference / customer"><div className="primary-cell"><span className="institution-avatar"><ClipboardList size={16} /></span><span><strong>{row.referenceNumber}</strong><small>{row.institution.name}{row.registrationWarning ? " · Registration warning" : ""}</small></span></div></td>
+    <td data-label="Type">{row.type.replace("_", " ")}</td>
+    <td data-label="Closing">{formatDate(row.closingAt)}<small className="sub-cell">{new Intl.DateTimeFormat("en-LK", { hour: "numeric", minute: "2-digit" }).format(new Date(row.closingAt))}</small></td>
+    <td data-label="Rep">{row.responsibleRep.fullName}</td>
+    <td data-label="Items">{row.items.length}</td>
+    <td data-label="Status"><StatusBadge status={row.status} /></td>
+    <td data-label="Actions"><div className="screen-fit-actions"><button type="button" className="small-button screen-fit-action-button" aria-label={`Open tender ${row.referenceNumber}`} onClick={() => onSelect(row.id)}>Open</button></div></td>
   </tr>)}</tbody></table>;
 }
 
@@ -3675,7 +3686,7 @@ function MasterOptions({ title, kind, values, canCreate, canManage, onAdd, onUpd
     <div className="card-heading"><h3>{title}</h3>{canCreate && <button type="button" className="secondary-button" onClick={() => { setEditing(null); setEditorOpen(true); }}>＋ Add {kind === "units" ? "unit" : kind === "categories" ? "category" : "brand"}</button>}</div>
     <div className="table-card"><table><thead><tr><th>NAME</th>{kind === "units" && <th>ABBREVIATION</th>}<th>STATUS</th>{canManage && <th />}</tr></thead><tbody>{values.length ? values.map((value) => <tr key={value.id}>
       <td>{value.name}</td>{kind === "units" && <td>{"abbreviation" in value ? value.abbreviation : "—"}</td>}<td><StatusBadge status={value.active ? "ACTIVE" : "INACTIVE"} /></td>
-      {canManage && <td className="table-actions"><button type="button" className="text-button" onClick={() => { setEditing(value); setEditorOpen(true); }}>Edit</button><button type="button" className="text-button" onClick={() => onToggle(kind, value)}>{value.active ? "Deactivate" : "Reactivate"}</button></td>}
+      {canManage && <td className="table-actions"><RowActions onEdit={() => { setEditing(value); setEditorOpen(true); }} /><button type="button" className="text-button" onClick={() => onToggle(kind, value)}>{value.active ? "Deactivate" : "Reactivate"}</button></td>}
     </tr>) : <tr><td colSpan={(kind === "units" ? 3 : 2) + Number(canManage)}>No {title.toLowerCase()} found.</td></tr>}</tbody></table></div>
     {editorOpen && <Modal title={editing ? `Edit ${kind === "units" ? "unit" : kind === "categories" ? "category" : "brand"}` : `Add ${kind === "units" ? "unit" : kind === "categories" ? "category" : "brand"}`} onClose={() => { setEditorOpen(false); setEditing(null); }}>
       <form key={editing?.id ?? "new-master"} className="editor-card modal-form" onSubmit={(event) => void submit(event)}>
@@ -3706,7 +3717,16 @@ function ItemsTable({ rows, canManage, onEdit, onDeactivate }: { rows: Item[]; c
 }
 
 function CompetitorTable({ rows, canManage, onEdit, onDeactivate }: { rows: Competitor[]; canManage: boolean; onEdit: (row: Competitor) => void; onDeactivate: (row: Competitor) => void }) {
-  return <table><thead><tr><th>COMPETITOR</th><th>CONTACT</th><th>AREA</th><th>STATUS</th>{canManage && <th />}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="competitor-avatar">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{row.contactPerson || "No contact person"}</small></span></div></td><td>{row.contactNumber || "—"}</td><td>{[row.district, row.province].filter(Boolean).join(", ") || "—"}</td><td><StatusBadge status={row.active ? "ACTIVE" : "INACTIVE"} /></td>{canManage && <td><RowActions onEdit={() => onEdit(row)} onDeactivate={row.active ? () => onDeactivate(row) : undefined} /></td>}</tr>)}</tbody></table>;
+  return <table className="screen-fit-table competitors-table"><thead><tr><th>COMPETITOR</th><th>CONTACT</th><th>AREA</th><th>STATUS</th>{canManage && <th>ACTIONS</th>}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
+    <td data-label="Competitor"><div className="primary-cell"><span className="competitor-avatar">{initials(row.name)}</span><span><strong>{row.name}</strong><small>{row.contactPerson || "No contact person"}</small></span></div></td>
+    <td data-label="Contact">{row.contactNumber || "—"}</td>
+    <td data-label="Area">{[row.district, row.province].filter(Boolean).join(", ") || "—"}</td>
+    <td data-label="Status"><StatusBadge status={row.active ? "ACTIVE" : "INACTIVE"} /></td>
+    {canManage && <td data-label="Actions"><div className="screen-fit-actions">
+      <button type="button" className="small-button screen-fit-action-button" onClick={() => onEdit(row)}>Edit</button>
+      {row.active && <button type="button" className="small-button screen-fit-action-button" onClick={() => onDeactivate(row)}>Deactivate</button>}
+    </div></td>}
+  </tr>)}</tbody></table>;
 }
 
 function SuppliersTable({ rows, canManage, onEdit, onToggle }: { rows: Supplier[]; canManage: boolean; onEdit: (row: Supplier) => void; onToggle: (row: Supplier) => void }) {
@@ -3715,12 +3735,17 @@ function SuppliersTable({ rows, canManage, onEdit, onToggle }: { rows: Supplier[
     <td>{row.contactPerson || "—"}<small className="sub-cell">{row.contactNumber || "No phone number"}</small></td>
     <td>{row.email || "—"}</td>
     <td><StatusBadge status={row.active ? "ACTIVE" : "INACTIVE"} /></td>
-    {canManage && <td className="supplier-actions"><button type="button" className="text-button" onClick={() => onEdit(row)}>Edit</button><button type="button" className="text-button" onClick={() => onToggle(row)}>{row.active ? "Deactivate" : "Reactivate"}</button></td>}
+    {canManage && <td className="supplier-actions"><RowActions onEdit={() => onEdit(row)} /><button type="button" className="text-button" onClick={() => onToggle(row)}>{row.active ? "Deactivate" : "Reactivate"}</button></td>}
   </tr>)}</tbody></table>;
 }
 
-function InstitutionTable({ rows }: { rows: Institution[] }) {
-  return <table><thead><tr><th>INSTITUTION</th><th>PROVINCE</th><th>DISTRICT</th></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.name}</strong></span></div></td><td>{row.province || "—"}</td><td>{row.district || "—"}</td></tr>)}</tbody></table>;
+function InstitutionTable({ rows, canManage, onEdit }: { rows: Institution[]; canManage: boolean; onEdit: (row: Institution) => void }) {
+  return <table className="screen-fit-table institutions-table"><thead><tr><th>INSTITUTION</th><th>PROVINCE</th><th>DISTRICT</th>{canManage && <th>ACTIONS</th>}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}>
+    <td data-label="Institution"><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.name}</strong></span></div></td>
+    <td data-label="Province">{row.province || "—"}</td>
+    <td data-label="District">{row.district || "—"}</td>
+    {canManage && <td data-label="Actions"><div className="screen-fit-actions"><button type="button" className="small-button screen-fit-action-button" onClick={() => onEdit(row)}>Edit</button></div></td>}
+  </tr>)}</tbody></table>;
 }
 
 function PaymentDocumentControl({ paymentId, type, document, onUpload, onRemove }: {
@@ -3750,16 +3775,32 @@ function PaymentDocumentControl({ paymentId, type, document, onUpload, onRemove 
 }
 
 function RegistrationTable({ rows, canEdit, canRenew, canRecordPayment, onEdit, onRenew, onPayment }: { rows: Registration[]; canEdit: boolean; canRenew: boolean; canRecordPayment: boolean; onEdit: (row: Registration) => void; onRenew: (row: Registration) => void; onPayment: (row: Registration) => void }) {
-  return <table><thead><tr><th>INSTITUTION</th><th>YEAR</th><th>REGISTERED ITEMS</th><th>FEE / BOND</th><th>EXPIRY</th><th>STATUS</th>{(canEdit || canRenew || canRecordPayment) && <th />}</tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.institution.name}</strong><small>{[row.institution.district, row.institution.province].filter(Boolean).join(", ") || "Institution"}</small></span></div></td><td>{row.year}</td><td>{row.registeredItems.length ? row.registeredItems.join(", ") : "—"}</td><td>{currency(row.registrationFee)}<small className="sub-cell">Bond {currency(row.bondAmount)}</small></td><td>{formatDate(row.expiryDate)}<small className="sub-cell">{row.daysUntilExpiry >= 0 ? `${row.daysUntilExpiry} days left` : `${Math.abs(row.daysUntilExpiry)} days overdue`}</small></td><td><StatusBadge status={row.status} /></td>{(canEdit || canRenew || canRecordPayment) && <td className="table-actions">{canEdit && <button type="button" className="text-button" onClick={() => onEdit(row)}>Edit</button>}{canRenew && row.status !== "RENEWED" && <button type="button" className="small-button" onClick={() => onRenew(row)}>Renew</button>}{canRecordPayment && <button type="button" className="text-button" onClick={() => onPayment(row)}>＋ Payment</button>}</td>}</tr>)}</tbody></table>;
+  const canTakeAction = canEdit || canRenew || canRecordPayment;
+  return <table className="screen-fit-table registration-table">
+    <thead><tr><th>INSTITUTION</th><th>YEAR</th><th>REGISTERED ITEMS</th><th>FEE / BOND</th><th>EXPIRY</th><th>STATUS</th>{canTakeAction && <th>ACTIONS</th>}</tr></thead>
+    <tbody>{rows.map((row) => <tr key={row.id}>
+      <td data-label="Institution"><div className="primary-cell"><span className="institution-avatar"><Building2 size={16} /></span><span><strong>{row.institution.name}</strong><small>{[row.institution.district, row.institution.province].filter(Boolean).join(", ") || "Institution"}</small></span></div></td>
+      <td data-label="Year">{row.year}</td>
+      <td data-label="Registered items">{row.registeredItems.length ? row.registeredItems.join(", ") : "—"}</td>
+      <td data-label="Fee / bond">{currency(row.registrationFee)}<small className="sub-cell">Bond {currency(row.bondAmount)}</small></td>
+      <td data-label="Expiry">{formatDate(row.expiryDate)}<small className="sub-cell">{row.daysUntilExpiry >= 0 ? `${row.daysUntilExpiry} days left` : `${Math.abs(row.daysUntilExpiry)} days overdue`}</small></td>
+      <td data-label="Status"><StatusBadge status={row.status} /></td>
+      {canTakeAction && <td data-label="Actions"><div className="registration-actions">
+        {canEdit && <button type="button" className="small-button registration-action-button" onClick={() => onEdit(row)}>Edit</button>}
+        {canRenew && row.status !== "RENEWED" && <button type="button" className="small-button registration-action-button" onClick={() => onRenew(row)}>Renew</button>}
+        {canRecordPayment && <button type="button" className="small-button registration-action-button" onClick={() => onPayment(row)}>Payment</button>}
+      </div></td>}
+    </tr>)}</tbody>
+  </table>;
 }
 
 function UsersTable({ rows, currentUser, onEdit, onToggle }: { rows: (User & { active?: boolean })[]; currentUser: User; onEdit: (row: User & { active?: boolean }) => void; onToggle: (row: User & { active?: boolean }) => void }) {
-  return <table><thead><tr><th>USER</th><th>ROLE</th><th>ASSIGNED AREAS</th><th>STATUS</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="avatar table-avatar">{initials(row.fullName)}</span><span><strong>{row.fullName}</strong><small>{row.email}</small></span></div></td><td>{row.customRoleName ?? roleLabels[row.role]}</td><td>{row.areaAssignments?.length ? row.areaAssignments.map(({ province, district }) => district ? `${district}, ${province}` : `${province} (all)`).join("; ") : "—"}</td><td><StatusBadge status={row.active === false ? "INACTIVE" : "ACTIVE"} /></td><td className="table-actions"><button className="text-button" onClick={() => onEdit(row)}>Edit</button>{row.id !== currentUser.id && <button className="text-button" onClick={() => onToggle(row)}>{row.active === false ? "Reactivate" : "Deactivate"}</button>}</td></tr>)}</tbody></table>;
+  return <table><thead><tr><th>USER</th><th>ROLE</th><th>ASSIGNED AREAS</th><th>STATUS</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td><div className="primary-cell"><span className="avatar table-avatar">{initials(row.fullName)}</span><span><strong>{row.fullName}</strong><small>{row.email}</small></span></div></td><td>{row.customRoleName ?? roleLabels[row.role]}</td><td>{row.areaAssignments?.length ? row.areaAssignments.map(({ province, district }) => district ? `${district}, ${province}` : `${province} (all)`).join("; ") : "—"}</td><td><StatusBadge status={row.active === false ? "INACTIVE" : "ACTIVE"} /></td><td className="table-actions"><RowActions onEdit={() => onEdit(row)} />{row.id !== currentUser.id && <button className="text-button" onClick={() => onToggle(row)}>{row.active === false ? "Reactivate" : "Deactivate"}</button>}</td></tr>)}</tbody></table>;
 }
 
 function CustomRolesTable({ rows, onEdit, onDelete }: { rows: CustomRole[]; onEdit: (role: CustomRole) => void; onDelete: (role: CustomRole) => void }) {
   if (!rows.length) return <EmptyState icon={<ShieldCheck size={20} />} title="No custom roles" message="Create a role to define a restricted set of permissions for users." />;
-  return <table><thead><tr><th>ROLE</th><th>BASED ON</th><th>PERMISSIONS</th><th>USERS</th><th /></tr></thead><tbody>{rows.map((role) => <tr key={role.id}><td><strong>{role.name}</strong></td><td>{roleLabels[role.baseRole]}</td><td>{role.permissions.length}</td><td>{role._count.users}</td><td className="table-actions"><button className="text-button" onClick={() => onEdit(role)}>Edit</button><button className="text-button" disabled={role._count.users > 0} title={role._count.users ? "Reassign users before deleting this role" : undefined} onClick={() => onDelete(role)}>Delete</button></td></tr>)}</tbody></table>;
+  return <table><thead><tr><th>ROLE</th><th>BASED ON</th><th>PERMISSIONS</th><th>USERS</th><th /></tr></thead><tbody>{rows.map((role) => <tr key={role.id}><td><strong>{role.name}</strong></td><td>{roleLabels[role.baseRole]}</td><td>{role.permissions.length}</td><td>{role._count.users}</td><td className="table-actions"><RowActions onEdit={() => onEdit(role)} /><button className="text-button" disabled={role._count.users > 0} title={role._count.users ? "Reassign users before deleting this role" : undefined} onClick={() => onDelete(role)}>Delete</button></td></tr>)}</tbody></table>;
 }
 
 function BuiltInRolesTable({ roles, permissionCatalog }: { roles: Role[]; permissionCatalog: PermissionDefinition[] }) {
@@ -3863,6 +3904,42 @@ function AreaFields({ areas, provinceDefault = "", districtDefault = "" }: { are
 
 function Field({ label, name, type = "text", required = false, defaultValue, minLength }: { label: string; name: string; type?: string; required?: boolean; defaultValue?: string | number; minLength?: number }) {
   return <label className="field"><span>{label}{required && <i> *</i>}</span><input name={name} type={type} required={required} minLength={minLength} defaultValue={defaultValue} /></label>;
+}
+
+function RegisteredItemsField({ initialItems = [] }: { initialItems?: string[] }) {
+  const [items, setItems] = useState(initialItems);
+  const [draft, setDraft] = useState("");
+
+  function addItem() {
+    const item = draft.trim();
+    if (!item) return;
+    setItems((current) => [...current, item]);
+    setDraft("");
+  }
+
+  return <div className="field field-wide registered-items-editor">
+    <span>Registered items</span>
+    <div className="registered-item-entry">
+      <input aria-label="Registered item" maxLength={255} value={draft} onChange={(event) => setDraft(event.target.value)} onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          addItem();
+        }
+      }} placeholder="Type an item name" />
+      <button type="button" className="secondary-button" onClick={addItem}>Add item</button>
+    </div>
+    {items.length > 0
+      ? <ul className="registered-item-list">{items.map((item, index) => <li key={`${item}-${index}`}>
+        <span>{item}</span>
+        <input type="hidden" name="registeredItems" value={item} />
+        <button type="button" className="text-button" aria-label={`Remove ${item}`} onClick={() => {
+          if (window.confirm(`Remove "${item}" from this registration?`)) {
+            setItems((current) => current.filter((_, itemIndex) => itemIndex !== index));
+          }
+        }}>Remove</button>
+      </li>)}</ul>
+      : <small className="field-hint">No items added yet.</small>}
+  </div>;
 }
 
 function FormActions({ onCancel, label = "Save record" }: { onCancel?: () => void; label?: string }) {
