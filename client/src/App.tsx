@@ -967,6 +967,12 @@ function App() {
   }, [user]);
 
   useEffect(() => {
+    if (!success) return;
+    const timer = window.setTimeout(() => setSuccess(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [success]);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = company?.theme ?? "forest";
   }, [company?.theme]);
 
@@ -1840,7 +1846,13 @@ function App() {
   const userPage = paginate(filteredUsers, currentPage, pageSize);
   const noticePage = paginate(filteredNotices, currentPage, pageSize);
   const updateQuery = (value: string) => { setQuery(value); setCurrentPage(1); };
-  const navigate = (target: Page) => { setPage(target); setCurrentPage(1); setQuery(""); };
+  const navigate = (target: Page) => {
+    setPage(target);
+    setCurrentPage(1);
+    setQuery("");
+    setSuccess("");
+    setError("");
+  };
 
   return (
     <div className="app-shell">
