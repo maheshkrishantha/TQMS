@@ -814,6 +814,7 @@ function App() {
   const [supplierEditorOpen, setSupplierEditorOpen] = useState(false);
   const [newRegistrationOpen, setNewRegistrationOpen] = useState(false);
   const [tenderCreateOpen, setTenderCreateOpen] = useState(false);
+  const [tenderSaving, setTenderSaving] = useState(false);
   const [payingFor, setPayingFor] = useState<Registration | null>(null);
   const [editingRegistration, setEditingRegistration] = useState<Registration | null>(null);
   const [query, setQuery] = useState("");
@@ -1670,6 +1671,9 @@ function App() {
   }
 
   async function createTender(payload: Record<string, unknown>) {
+    setError("");
+    setSuccess("");
+    setTenderSaving(true);
     try {
       const created = await request<TenderRecord>("/api/tenders", {
         method: "POST",
@@ -1683,6 +1687,8 @@ function App() {
       await loadPage("tenders");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Unable to create tender");
+    } finally {
+      setTenderSaving(false);
     }
   }
 
@@ -1931,9 +1937,9 @@ function App() {
               count={tenders.length}
               query={query}
               onQuery={updateQuery}
-              action={can("tenders.create") && <button className="primary-button" onClick={() => setTenderCreateOpen((open) => !open)}>＋ New tender</button>}
+              action={can("tenders.create") && <button className="primary-button" onClick={() => { setError(""); setTenderCreateOpen((open) => !open); }}>＋ New tender</button>}
             >
-              {tenderCreateOpen && <Modal title="Create tender" className="entry-modal" onClose={() => setTenderCreateOpen(false)}><TenderCreateForm institutions={tenderInstitutions} reps={tenderReps} areas={areas} banks={banks} currentUser={user} onSubmit={(payload) => void createTender(payload)} onCancel={() => setTenderCreateOpen(false)} /></Modal>}
+              {tenderCreateOpen && <Modal title="Create tender" className="entry-modal" onClose={() => setTenderCreateOpen(false)}><TenderCreateForm institutions={tenderInstitutions} reps={tenderReps} areas={areas} banks={banks} currentUser={user} error={error} saving={tenderSaving} onSubmit={createTender} onCancel={() => setTenderCreateOpen(false)} /></Modal>}
               <div className="table-card"><TendersTable rows={tenderPage.rows} selectedId={selectedTender?.id} onSelect={(id) => void openTender(id)} /></div>
               <Pagination page={tenderPage.page} totalPages={tenderPage.totalPages} total={filteredTenders.length} pageSize={pageSize} onPageChange={setCurrentPage} onPageSizeChange={(size) => { setPageSize(size); setCurrentPage(1); }} />
               {selectedTender && <Modal
@@ -2619,13 +2625,15 @@ type TenderLineDraft = {
   estimatedUnitPrice: string;
 };
 
-function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSubmit, onCancel }: {
+function TenderCreateForm({ institutions, reps, areas, banks, currentUser, error, saving, onSubmit, onCancel }: {
   institutions: Institution[];
   reps: { id: string; fullName: string; email: string; role: Role }[];
   areas: Area[];
   banks: SriLankaBank[];
   currentUser: User;
-  onSubmit: (payload: Record<string, unknown>) => void;
+  error: string;
+  saving: boolean;
+  onSubmit: (payload: Record<string, unknown>) => Promise<void>;
   onCancel: () => void;
 }) {
   const [type, setType] = useState<TenderRecord["type"]>("OPEN");
@@ -2636,8 +2644,9 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (saving) return;
     const values = new FormData(event.currentTarget);
-    onSubmit({
+    void onSubmit({
       referenceNumber: values.get("referenceNumber"),
       type,
       institutionId: values.get("institutionId"),
@@ -2670,6 +2679,7 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
   }
   return <form className="editor-card modal-form tender-create-form" onSubmit={submit}>
     <div className="editor-heading"><div><h2>Capture a tender</h2><p>Enter the notice details and requested line items.</p></div><button type="button" className="icon-button" onClick={onCancel} aria-label="Close tender form"><X size={18} /></button></div>
+    {error && <div className="feedback error-feedback" role="alert">{error}</div>}
     <div className="form-grid">
       <Field label="Tender / reference number" name="referenceNumber" required />
       <label className="field"><span>Tender type <i>*</i></span><select name="type" value={type} onChange={(event) => setType(event.target.value as TenderRecord["type"])}><option value="OPEN">Open tender</option><option value="LETTERS">Letters</option><option value="WALK_IN">Walk-In</option></select></label>
@@ -2698,11 +2708,11 @@ function TenderCreateForm({ institutions, reps, areas, banks, currentUser, onSub
       <label className="field"><span>Description <i>*</i></span><input required maxLength={200} value={line.description} onChange={(event) => updateLine(index, { description: event.target.value })} /></label>
       <label className="field"><span>Specification</span><input maxLength={1000} value={line.specification} onChange={(event) => updateLine(index, { specification: event.target.value })} /></label>
       <label className="field"><span>Quantity <i>*</i></span><input type="number" min="0.001" step="0.001" required value={line.quantity} onChange={(event) => updateLine(index, { quantity: event.target.value })} /></label>
-      <label className="field"><span>Unit <i>*</i></span><input required maxLength={50} value={line.unit} onChange={(event) => updateLine(index, { unit: event.target.value })} /></label>
+      <label className="field"><span>{line.itemId ? "Unit (item master)" : "Unit"} <i>*</i></span><input required maxLength={50} value={line.unit} readOnly={Boolean(line.itemId)} onChange={(event) => updateLine(index, { unit: event.target.value })} /></label>
       <label className="field"><span>Customer estimate (LKR)</span><input type="number" min="0" step="0.01" value={line.estimatedUnitPrice} onChange={(event) => updateLine(index, { estimatedUnitPrice: event.target.value })} /></label>
       {lines.length > 1 && <button type="button" className="text-button remove-tender-line" onClick={() => setLines((current) => current.filter((_, lineIndex) => lineIndex !== index))}>Remove line</button>}
     </div>)}</div>
-    <FormActions onCancel={onCancel} label="Save tender" />
+    <FormActions onCancel={onCancel} label={saving ? "Saving tender…" : "Save tender"} disabled={saving} />
   </form>;
 }
 

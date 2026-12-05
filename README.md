@@ -20,7 +20,7 @@ Bid and performance bond bank selectors use 4-digit Sri Lankan LankaPay bank cod
 
 ## Phase 2 tender intake and quotations
 
-The tender register captures Open, Letters, and Walk-In tenders, customer and item details, assigned representatives, closing dates, and bid-bond information. Each tender receives a sequential `TD-########` number in creation order, displayed before its tender reference; the register lists newest tenders first. The tender detail modal shows status-based blue next-step guidance and red prerequisite blockers. Tender documents and addenda can be uploaded and downloaded by authorized users. Teams can add supplier prices from a modal by selecting both the tender item and supplier, update price details in a modal, and create versioned quotations using lowest, average, or selected supplier cost bases, either percentage margins or direct selling prices, and additional per-unit costs, discounts, and VAT. Quotation approval follows the Sales Rep → Tender Manager → Director workflow. Approved customer quotations can be printed without exposing supplier costs or internal margins.
+The tender register captures Open, Letters, and Walk-In tenders, customer and item details, assigned representatives, closing dates, and bid-bond information. Catalog-linked tender lines use the item master's unit, which is loaded automatically and cannot be changed in the tender form; custom lines accept a manually entered unit. Each tender receives a sequential `TD-########` number in creation order, displayed before its tender reference; the register lists newest tenders first. The tender detail modal shows status-based blue next-step guidance and red prerequisite blockers. Tender documents and addenda can be uploaded and downloaded by authorized users. Teams can add supplier prices from a modal by selecting both the tender item and supplier, update price details in a modal, and create versioned quotations using lowest, average, or selected supplier cost bases, either percentage margins or direct selling prices, and additional per-unit costs, discounts, and VAT. Quotation approval follows the Sales Rep → Tender Manager → Director workflow. Approved customer quotations can be printed without exposing supplier costs or internal margins.
 
 ## Phase 3 tender results and procurement
 
@@ -165,7 +165,7 @@ This keeps 30 days of compressed backups on the server. Configure an independent
 - Build output directory: `client/dist`
 - Build environment variable: `VITE_API_URL=https://<your-api-host>`
 
-Set `CLIENT_ORIGIN` on the API to the exact Pages custom-domain origin. A custom domain for Pages and an API hostname under the same registered domain is recommended so browsers treat the secure session cookie as same-site. If using a `pages.dev` address, check browser third-party-cookie restrictions for your target browsers.
+Set `CLIENT_ORIGIN` on the API to the exact Pages origin. Production session cookies are Secure, HttpOnly, SameSite=None, and partitioned for browsers that restrict third-party cookies. A Pages custom domain and API hostname under the same registered domain are still recommended for broad browser compatibility. If using `pages.dev` with an API on another site, ensure the API is deployed with `NODE_ENV=production` and test sign-in and saves in target browsers.
 
 The API allows one configured client origin; set the production value separately for each deployment environment. Do not expose `.env` files or place database credentials in frontend build variables.
 

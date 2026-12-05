@@ -1884,7 +1884,7 @@ app.post(
                 description: line.description,
                 specification: line.specification,
                 quantity: line.quantity,
-                unit: line.unit || masterItem?.unit.name || "Each",
+                unit: masterItem ? masterItem.unit.name : line.unit || "Each",
                 estimatedUnitPrice: line.estimatedUnitPrice,
               };
             }),

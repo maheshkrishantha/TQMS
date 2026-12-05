@@ -34,6 +34,7 @@ function sessionCookieOptions() {
     httpOnly: true,
     secure: secureCookie,
     sameSite: secureCookie ? ("none" as const) : ("lax" as const),
+    partitioned: secureCookie,
     path: "/",
     maxAge: 8 * 60 * 60 * 1000,
   };
@@ -44,12 +45,18 @@ export function issueSession(user: AuthUser, version: number, response: Response
   const token = jwt.sign({ sub: user.id, csrf, role: user.role, version }, config.JWT_SECRET, {
     expiresIn: "8h",
   });
+  if (secureCookie) {
+    response.clearCookie(cookieName, { ...sessionCookieOptions(), partitioned: false });
+  }
   response.cookie(cookieName, token, sessionCookieOptions());
   return csrf;
 }
 
 export function clearSession(response: Response): void {
   response.clearCookie(cookieName, sessionCookieOptions());
+  if (secureCookie) {
+    response.clearCookie(cookieName, { ...sessionCookieOptions(), partitioned: false });
+  }
 }
 
 export async function requireAuth(
